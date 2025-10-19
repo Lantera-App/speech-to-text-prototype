@@ -55,44 +55,74 @@ struct Speech_to_text_WidgetLiveActivity: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Image(systemName: "waveform")
-                        .foregroundStyle(.white)
+                    HStack(spacing: 8) {
+                        // Slim vertical meter bar
+                        RoundedRectangle(cornerRadius: 2, style: .continuous)
+                            .fill(Color.white)
+                            .frame(width: 3, height: 28)
+                            .opacity(0.9)
+                        // Compact waveform
+                        WaveformView(samples: Array(context.state.waveformSamples.prefix(18)))
+                            .frame(width: 120, height: 22)
+                    }
                 }
                 DynamicIslandExpandedRegion(.center) {
-                    VStack(spacing: 6) {
-                        Text(context.attributes.name)
-                            .font(.headline)
-                            .foregroundStyle(.white)
-                        WaveformView(samples: context.state.waveformSamples)
-                            .frame(height: 24)
+                    // Subtle dotted divider
+                    HStack(spacing: 6) {
+                        ForEach(0..<24, id: \.self) { _ in
+                            Circle()
+                                .fill(Color.white.opacity(0.25))
+                                .frame(width: 3, height: 3)
+                        }
                     }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    VStack(spacing: 6) {
+                    HStack(spacing: 10) {
+                        // Concise timer
                         Text(context.state.startDate, style: .timer)
                             .monospacedDigit()
+                            .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(.white)
+                        // Stop button with white ring
                         Link(destination: URL(string: "app://rekam/stop?id=\(context.attributes.id)")!) {
-                            Label("Stop", systemImage: "stop.fill")
-                                .labelStyle(.iconOnly)
+                            ZStack {
+                                Circle()
+                                    .strokeBorder(Color.white, lineWidth: 3)
+                                    .frame(width: 36, height: 36)
+                                Circle()
+                                    .fill(Color.white.opacity(0.2))
+                                    .frame(width: 36, height: 36)
+                                Circle()
+                                    .fill(Color.white)
+                                    .frame(width: 22, height: 22)
+                                    .overlay(
+                                        Image(systemName: "stop.fill")
+                                            .font(.system(size: 12, weight: .bold))
+                                            .foregroundStyle(Color.blue)
+                                    )
+                            }
+                            .accessibilityLabel("Stop recording")
                         }
-                        .tint(.white)
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    WaveformView(samples: context.state.waveformSamples)
-                        .frame(height: 30)
+                    // Keep bottom area minimal/empty to avoid clutter
+                    EmptyView()
                 }
             } compactLeading: {
-                Image(systemName: "waveform")
-                    .foregroundStyle(.white)
+                WaveformView(samples: Array(context.state.waveformSamples.prefix(8)))
+                    .frame(width: 24, height: 12)
             } compactTrailing: {
-                Text(context.state.startDate, style: .timer)
-                    .monospacedDigit()
-                    .foregroundStyle(.white)
+                HStack(spacing: 4) {
+                    WaveformView(samples: Array(context.state.waveformSamples.suffix(6)))
+                        .frame(width: 18, height: 10)
+                    Text(context.state.startDate, style: .timer)
+                        .monospacedDigit()
+                        .foregroundStyle(.white)
+                }
             } minimal: {
-                Image(systemName: "waveform")
-                    .foregroundStyle(.white)
+                WaveformView(samples: Array(context.state.waveformSamples.prefix(6)))
+                    .frame(width: 18, height: 10)
             }
             .keylineTint(Color.white)
         }
