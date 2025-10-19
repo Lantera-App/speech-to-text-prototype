@@ -8,6 +8,7 @@
 import SwiftUI
 import AVFoundation
 import Speech
+import ActivityKit
 
 struct ContentView: View {
     var body: some View {
@@ -40,6 +41,9 @@ struct HomeView: View {
     @State private var detectedType: DetectedType? = nil
     @State private var detectedValue: String = ""
     @State private var showDetectAlert = false
+
+    @State private var recordingActivity: Activity<Speech_to_text_WidgetAttributes>?
+    @State private var waveformTimer: Timer?
 
     private let recorder = AudioRecorder()
     private let player = AudioPlayer()
@@ -243,6 +247,9 @@ struct HomeView: View {
                 Text("Simpan data terdeteksi?")
             }
         })
+        .onDisappear {
+            waveformTimer?.invalidate(); waveformTimer = nil
+        }
     }
 
     private func requestMicrophonePermission() {
@@ -285,15 +292,75 @@ struct HomeView: View {
                 self.lastFileURL = url
                 self.showSuccessAlert = true
             }
+
+            // Stop waveform updates
+            waveformTimer?.invalidate(); waveformTimer = nil
+            // End Live Activity if active
+            if let activity = recordingActivity {
+                Task {
+                    let final = Speech_to_text_WidgetAttributes.ContentState(
+                        isRecording: false,
+                        startDate: activity.content.state.startDate,
+                        waveformSamples: []
+                    )
+                    await activity.end(using: final, dismissalPolicy: .immediate)
+                    recordingActivity = nil
+                }
+            }
+
             isRecording = false
         } else {
             do {
                 let url = try recorder.startRecording()
                 self.lastFileURL = url
                 isRecording = true
+
+                // Start Live Activity
+                let attrs = Speech_to_text_WidgetAttributes(name: "Rekaman", id: UUID().uuidString)
+                let state = Speech_to_text_WidgetAttributes.ContentState(
+                    isRecording: true,
+                    startDate: Date(),
+                    waveformSamples: Array(repeating: 0.2, count: 16)
+                )
+                if ActivityAuthorizationInfo().areActivitiesEnabled {
+                    do {
+                        let activity = try Activity.request(attributes: attrs, contentState: state, pushType: nil)
+                        self.recordingActivity = activity
+                        startWaveformUpdates()
+                    } catch {
+                        // Live Activity request failed; ignore gracefully
+                    }
+                }
             } catch {
                 // Jika gagal mulai rekam (misal permission), tandai ditolak
                 self.micPermissionDenied = true
+            }
+        }
+    }
+
+    private func startWaveformUpdates() {
+        waveformTimer?.invalidate()
+        waveformTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
+            Task {
+                guard let activity = recordingActivity else { return }
+                // Get current audio level from recorder (0...1)
+                let level = recorder.currentLevel()
+                // Build a 16-bar waveform around the current level with slight randomness for visual interest
+                let base = max(0.05, min(1.0, level))
+                var samples: [CGFloat] = []
+                for i in 0..<16 {
+                    // Shape across bars: center taller, edges smaller
+                    let centerFactor = 1.0 - abs(CGFloat(i) - 7.5) / 7.5 // 0..1
+                    let jitter = CGFloat.random(in: -0.08...0.08)
+                    let value = max(0.05, min(1.0, base * (0.6 + 0.6 * centerFactor) + jitter))
+                    samples.append(value)
+                }
+                let updated = Speech_to_text_WidgetAttributes.ContentState(
+                    isRecording: true,
+                    startDate: activity.content.state.startDate,
+                    waveformSamples: samples
+                )
+                try? await activity.update(using: updated)
             }
         }
     }
@@ -756,6 +823,19 @@ final class AudioRecorder {
         let url = recorder.url
         self.audioRecorder = nil
         return url
+    }
+
+    func currentLevel() -> CGFloat {
+        guard let recorder = audioRecorder else { return 0.0 }
+        recorder.updateMeters()
+        // Use averagePower for channel 0; range is roughly -160 (silence) to 0 dB (max)
+        let dB = recorder.averagePower(forChannel: 0)
+        // Map dB to 0...1 using a simple curve
+        let minDb: Float = -60.0
+        let clipped = max(dB, minDb)
+        let level = (clipped - minDb) / (-minDb) // 0..1 linear
+        // Apply slight emphasis curve for better visual dynamics
+        return CGFloat(pow(Double(level), 1.5))
     }
 
     private func makeNewRecordingURL() throws -> URL {
