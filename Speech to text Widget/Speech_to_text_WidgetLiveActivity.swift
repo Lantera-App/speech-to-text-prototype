@@ -8,6 +8,7 @@
 import ActivityKit
 import WidgetKit
 import SwiftUI
+import AppIntents
 
 
 
@@ -34,8 +35,8 @@ struct Speech_to_text_WidgetLiveActivity: Widget {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 
-                // Stop button via deep link
-                Link(destination: URL(string: "app://rekam/stop?id=\(context.attributes.id)")!) {
+                // Stop button via App Intent with activity ID
+                Button(intent: StopRecordingIntent(activityID: context.attributes.id)) {
                     Image(systemName: "stop.fill")
                         .font(.title2)
                         .symbolRenderingMode(.palette)
@@ -44,6 +45,8 @@ struct Speech_to_text_WidgetLiveActivity: Widget {
                         .background(Circle().fill(Color.white.opacity(0.2)))
                         .accessibilityLabel("Stop recording")
                 }
+                .buttonStyle(.plain)
+                
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
@@ -84,7 +87,7 @@ struct Speech_to_text_WidgetLiveActivity: Widget {
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(.white)
                         // Stop button with white ring
-                        Link(destination: URL(string: "app://rekam/stop?id=\(context.attributes.id)")!) {
+                        Button(intent: StopRecordingIntent(activityID: context.attributes.id)) {
                             ZStack {
                                 Circle()
                                     .strokeBorder(Color.white, lineWidth: 3)
@@ -103,6 +106,7 @@ struct Speech_to_text_WidgetLiveActivity: Widget {
                             }
                             .accessibilityLabel("Stop recording")
                         }
+                        .buttonStyle(.plain)
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {

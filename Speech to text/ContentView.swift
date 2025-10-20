@@ -11,6 +11,11 @@ import Speech
 import ActivityKit
 
 struct ContentView: View {
+    @Environment(\.scenePhase) private var scenePhase
+    private let sharedAppGroupID = "group.fatih.Speech-to-text"
+    private let userDidRequestStopKey = "userDidRequestStop"
+    private var sharedDefaults: UserDefaults? { UserDefaults(suiteName: sharedAppGroupID) }
+    
     var body: some View {
         TabView {
             HomeView()
@@ -19,6 +24,25 @@ struct ContentView: View {
                 .tabItem { Label("Histori", systemImage: "clock.fill") }
             DataView()
                 .tabItem { Label("Data", systemImage: "list.bullet.rectangle") }
+        }
+        .onOpenURL { url in
+            // Check if it's your specific stop URL
+            guard url.scheme == "app", url.host == "rekam", url.path == "/stop" else {
+                return
+            }
+            
+            // Post the notification for HomeView to receive
+            print("Deep link received. Posting stop notification.")
+            NotificationCenter.default.post(name: .stopRecordingNotification, object: nil)
+        }
+        .onChange(of: scenePhase) { oldValue, newValue in
+            guard newValue == .active else { return }
+            if sharedDefaults?.bool(forKey: userDidRequestStopKey) == true {
+                // Post the same notification HomeView can listen to
+                NotificationCenter.default.post(name: .stopRecordingNotification, object: nil)
+                // Reset flag
+                sharedDefaults?.setValue(false, forKey: userDidRequestStopKey)
+            }
         }
     }
 }
@@ -37,18 +61,25 @@ struct HomeView: View {
     @State private var isLiveTranscribing = false
     @State private var liveTranscript: String = ""
     @State private var isPlaying = false
-
+    
     @State private var detectedType: DetectedType? = nil
     @State private var detectedValue: String = ""
     @State private var showDetectAlert = false
-
+    
     @State private var recordingActivity: Activity<Speech_to_text_WidgetAttributes>?
     @State private var waveformTimer: Timer?
-
+    
+    private let sharedAppGroupID = "group.fatih.Speech-to-text"
+    private let userDidRequestStopKey = "userDidRequestStop"
+    
+    private var sharedDefaults: UserDefaults? {
+        UserDefaults(suiteName: sharedAppGroupID)
+    }
+    
     private let recorder = AudioRecorder()
     private let player = AudioPlayer()
     private let transcriber = SpeechTranscriber()
-
+    
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
@@ -57,22 +88,22 @@ struct HomeView: View {
                     Text("Perekam Suara Sederhana")
                         .font(.title2).bold()
                 }
-
+                
                 Divider()
-
+                
                 // Toggles
                 VStack(spacing: 10) {
                     Toggle("Gunakan On-Device jika tersedia", isOn: $useOnDeviceIfAvailable)
                         .toggleStyle(.switch)
                         .padding(.horizontal)
-
+                    
                     Toggle("Perbaiki tanda baca otomatis", isOn: $autoPunctuation)
                         .toggleStyle(.switch)
                         .padding(.horizontal)
                 }
-
+                
                 Divider()
-
+                
                 // Rekaman & File Terakhir
                 VStack(spacing: 12) {
                     if let url = lastFileURL {
@@ -91,7 +122,7 @@ struct HomeView: View {
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
-
+                    
                     Button(action: toggleRecording) {
                         HStack(spacing: 10) {
                             Image(systemName: isRecording ? "stop.fill" : "record.circle")
@@ -105,7 +136,7 @@ struct HomeView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
                     .disabled(micPermissionDenied)
-
+                    
                     if let url = lastFileURL, !isRecording {
                         Button(action: { togglePlayback(url: url) }) {
                             HStack(spacing: 10) {
@@ -121,9 +152,9 @@ struct HomeView: View {
                         }
                     }
                 }
-
+                
                 Divider()
-
+                
                 // Transcribe dari File
                 if let url = lastFileURL {
                     Button(action: { transcribe(url: url) }) {
@@ -139,9 +170,9 @@ struct HomeView: View {
                     }
                     .disabled(speechPermissionDenied)
                 }
-
+                
                 Divider()
-
+                
                 // Live Transcribe
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Live Transcribe (Mic → Teks)").font(.headline)
@@ -157,7 +188,7 @@ struct HomeView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
                     .disabled(micPermissionDenied || speechPermissionDenied)
-
+                    
                     if !liveTranscript.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Hasil Live")
@@ -173,9 +204,9 @@ struct HomeView: View {
                         }
                     }
                 }
-
+                
                 Divider()
-
+                
                 // Peringatan izin
                 if micPermissionDenied {
                     Text("Izin mikrofon ditolak. Buka Pengaturan untuk mengizinkan.")
@@ -184,9 +215,9 @@ struct HomeView: View {
                         .multilineTextAlignment(.center)
                         .padding(.horizontal)
                 }
-
+                
                 Divider()
-
+                
                 // Konfirmasi Hasil
                 if !pendingTranscript.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
@@ -199,7 +230,7 @@ struct HomeView: View {
                                     .stroke(Color.gray.opacity(0.2), lineWidth: 1)
                             )
                             .onAppear { if editablePending.isEmpty { editablePending = pendingTranscript } }
-
+                        
                         HStack {
                             Button {
                                 savePendingToHistory()
@@ -207,7 +238,7 @@ struct HomeView: View {
                                 Label("Simpan ke Riwayat", systemImage: "checkmark.circle")
                             }
                             .buttonStyle(.borderedProminent)
-
+                            
                             Button {
                                 reRecord()
                             } label: {
@@ -217,7 +248,7 @@ struct HomeView: View {
                         }
                     }
                 }
-
+                
                 Spacer()
             }
             .padding()
@@ -225,6 +256,25 @@ struct HomeView: View {
         .onAppear {
             requestMicrophonePermission()
             requestSpeechPermission()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
+            // Check if our specific key was changed to 'true'
+            guard sharedDefaults?.bool(forKey: userDidRequestStopKey) == true else {
+                return
+            }
+            
+            print("HomeView: Received stop request via UserDefaults.")
+            
+            // 1. Reset the flag immediately to prevent re-triggering
+            sharedDefaults?.setValue(false, forKey: userDidRequestStopKey)
+            
+            // 2. Only stop if we are actually recording
+            if self.isRecording {
+                self.toggleRecording()
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .stopRecordingNotification)) { _ in
+            if self.isRecording { self.toggleRecording() }
         }
         .alert("Rekaman Tersimpan", isPresented: $showSuccessAlert, actions: {
             Button("OK", role: .cancel) {}
@@ -251,7 +301,7 @@ struct HomeView: View {
             waveformTimer?.invalidate(); waveformTimer = nil
         }
     }
-
+    
     private func requestMicrophonePermission() {
         switch AVAudioApplication.shared.recordPermission { // iOS 17+
         case .undetermined:
@@ -268,7 +318,7 @@ struct HomeView: View {
             micPermissionDenied = true
         }
     }
-
+    
     private func requestSpeechPermission() {
         SFSpeechRecognizer.requestAuthorization { status in
             DispatchQueue.main.async {
@@ -285,14 +335,14 @@ struct HomeView: View {
             }
         }
     }
-
+    
     private func toggleRecording() {
         if isRecording {
             if let url = recorder.stopRecording() {
                 self.lastFileURL = url
                 self.showSuccessAlert = true
             }
-
+            
             // Stop waveform updates
             waveformTimer?.invalidate(); waveformTimer = nil
             // End Live Activity if active
@@ -307,14 +357,17 @@ struct HomeView: View {
                     recordingActivity = nil
                 }
             }
-
+            
             isRecording = false
         } else {
+            // Clear any old flags when starting a new recording
+            sharedDefaults?.setValue(false, forKey: userDidRequestStopKey)
+            
             do {
                 let url = try recorder.startRecording()
                 self.lastFileURL = url
                 isRecording = true
-
+                
                 // Start Live Activity
                 let attrs = Speech_to_text_WidgetAttributes(name: "Rekaman", id: UUID().uuidString)
                 let state = Speech_to_text_WidgetAttributes.ContentState(
@@ -337,7 +390,7 @@ struct HomeView: View {
             }
         }
     }
-
+    
     private func startWaveformUpdates() {
         waveformTimer?.invalidate()
         waveformTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
@@ -364,7 +417,7 @@ struct HomeView: View {
             }
         }
     }
-
+    
     private func togglePlayback(url: URL) {
         if isPlaying {
             player.stop()
@@ -384,7 +437,7 @@ struct HomeView: View {
             }
         }
     }
-
+    
     private func transcribe(url: URL) {
         transcript = "" // reset old field
         transcriber.transcribeFile(at: url, requiresOnDevice: useOnDeviceIfAvailable) { result in
@@ -402,7 +455,7 @@ struct HomeView: View {
             }
         }
     }
-
+    
     private func toggleLiveTranscribe() {
         if isLiveTranscribing {
             transcriber.stopLiveTranscription()
@@ -431,22 +484,22 @@ struct HomeView: View {
             isLiveTranscribing = true
         }
     }
-
+    
     private static func postProcess(text: String) -> String {
         // 0) Early return for empty
         var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return t }
-
+        
         // 1) Normalize multiple spaces
         while t.contains("  ") { t = t.replacingOccurrences(of: "  ", with: " ") }
-
+        
         // 2) Ensure a space after punctuation , . ? ! when followed by a letter/number
         let puncts = [",", ".", "?", "!"]
         for p in puncts {
             t = t.replacingOccurrences(of: "\(p)", with: "\(p) ")
             while t.contains("\(p)  ") { t = t.replacingOccurrences(of: "\(p)  ", with: "\(p) ") }
         }
-
+        
         // 3) Split into sentences by .?! while keeping delimiters
         let enders = CharacterSet(charactersIn: ".?!")
         var sentences: [String] = []
@@ -461,7 +514,7 @@ struct HomeView: View {
         if !current.trimmingCharacters(in: .whitespaces).isEmpty {
             sentences.append(current.trimmingCharacters(in: .whitespaces))
         }
-
+        
         // 4) Capitalize each sentence's first letter and ensure ending punctuation
         let enderSet: Set<Character> = [".", "?", "!"]
         sentences = sentences.map { s in
@@ -476,10 +529,10 @@ struct HomeView: View {
             }
             return out
         }
-
+        
         // 5) Join sentences with single space
         var result = sentences.joined(separator: " ")
-
+        
         // 6) Domain replacements (case-insensitive)
         let replacements: [String: String] = [
             "pt ": "PT ",
@@ -489,14 +542,14 @@ struct HomeView: View {
         for (k, v) in replacements {
             result = result.replacingOccurrences(of: k, with: v, options: [.caseInsensitive])
         }
-
+        
         return result.trimmingCharacters(in: .whitespacesAndNewlines)
     }
-
+    
     private func maybePostProcess(_ text: String) -> String {
         return autoPunctuation ? Self.postProcess(text: text) : text
     }
-
+    
     private func savePendingToHistory() {
         let toSave = editablePending.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !toSave.isEmpty else { return }
@@ -507,14 +560,14 @@ struct HomeView: View {
         pendingTranscript = ""
         editablePending = ""
     }
-
+    
     private func clearHistory() {
         // This method is no longer used from HomeView UI, but kept for completeness.
         var history = TranscriptStore.load()
         history.removeAll()
         TranscriptStore.clear()
     }
-
+    
     private func reRecord() {
         // Kosongkan hasil pending dan file terakhir agar pengguna merekam ulang
         pendingTranscript = ""
@@ -524,13 +577,13 @@ struct HomeView: View {
         isPlaying = false
         lastFileURL = nil
     }
-
+    
     private func detectHealthData(in text: String) {
         let lower = text.lowercased()
         // Patterns for keywords
         let sugarKeys = ["gula darah", "blood sugar", "blood glucose","gula"]
         let bpKeys = ["tekanan darah", "blood pressure", "tekanan","darah"]
-
+        
         // Regex for a value right after keyword: captures number or number/number
         // We'll search the full text for keyword then look ahead for value.
         func findValue(after keyword: String) -> String? {
@@ -549,7 +602,7 @@ struct HomeView: View {
             }
             return nil
         }
-
+        
         for k in sugarKeys {
             if let v = findValue(after: k) {
                 detectedType = .sugar
@@ -567,7 +620,7 @@ struct HomeView: View {
             }
         }
     }
-
+    
     private func saveDetected() {
         guard let t = detectedType else { return }
         switch t {
@@ -590,11 +643,11 @@ enum DetectedType: String { case sugar = "Gula Darah", bp = "Tekanan Darah" }
 
 struct HistoryView: View {
     @State private var items: [TranscriptItem] = TranscriptStore.load()
-
+    
     @State private var showDetectAlert = false
     @State private var detectedType: DetectedType? = nil
     @State private var detectedValue: String = ""
-
+    
     var body: some View {
         NavigationStack {
             List {
@@ -669,12 +722,12 @@ struct HistoryView: View {
             }
         })
     }
-
+    
     private func detectHealth(in text: String) -> (DetectedType, String)? {
         let lower = text.lowercased()
         let sugarKeys = ["gula darah", "blood sugar", "blood glucose"]
         let bpKeys = ["tekanan darah", "blood pressure", "tekanan"]
-
+        
         func findValue(after keyword: String) -> String? {
             guard let range = lower.range(of: keyword) else { return nil }
             let tail = String(lower[range.upperBound...])
@@ -693,12 +746,12 @@ struct HistoryView: View {
             }
             return nil
         }
-
+        
         for k in sugarKeys { if let v = findValue(after: k) { return (.sugar, v) } }
         for k in bpKeys { if let v = findValue(after: k) { return (.bp, v) } }
         return nil
     }
-
+    
     private func saveDetectedFromHistory() {
         guard let t = detectedType else { return }
         switch t {
@@ -721,7 +774,7 @@ struct TranscriptItem: Identifiable, Codable {
     let date: Date
     let text: String
     let fileName: String?
-
+    
     var dateFormatted: String {
         let f = DateFormatter()
         f.dateStyle = .medium
@@ -732,18 +785,18 @@ struct TranscriptItem: Identifiable, Codable {
 
 enum TranscriptStore {
     private static let key = "transcript_history"
-
+    
     static func load() -> [TranscriptItem] {
         guard let data = UserDefaults.standard.data(forKey: key) else { return [] }
         return (try? JSONDecoder().decode([TranscriptItem].self, from: data)) ?? []
     }
-
+    
     static func save(_ items: [TranscriptItem]) {
         if let data = try? JSONEncoder().encode(items) {
             UserDefaults.standard.set(data, forKey: key)
         }
     }
-
+    
     static func clear() {
         UserDefaults.standard.removeObject(forKey: key)
     }
@@ -758,29 +811,29 @@ struct HealthDataItem: Identifiable, Codable {
 enum HealthDataStore {
     private static let sugarKey = "health_sugar"
     private static let bpKey = "health_bp"
-
+    
     static func loadSugar() -> [HealthDataItem] {
         guard let data = UserDefaults.standard.data(forKey: sugarKey) else { return [] }
         return (try? JSONDecoder().decode([HealthDataItem].self, from: data)) ?? []
     }
-
+    
     static func saveSugar(_ items: [HealthDataItem]) {
         if let data = try? JSONEncoder().encode(items) {
             UserDefaults.standard.set(data, forKey: sugarKey)
         }
     }
-
+    
     static func loadBP() -> [HealthDataItem] {
         guard let data = UserDefaults.standard.data(forKey: bpKey) else { return [] }
         return (try? JSONDecoder().decode([HealthDataItem].self, from: data)) ?? []
     }
-
+    
     static func saveBP(_ items: [HealthDataItem]) {
         if let data = try? JSONEncoder().encode(items) {
             UserDefaults.standard.set(data, forKey: bpKey)
         }
     }
-
+    
     static func clearAll() {
         UserDefaults.standard.removeObject(forKey: sugarKey)
         UserDefaults.standard.removeObject(forKey: bpKey)
@@ -789,16 +842,16 @@ enum HealthDataStore {
 
 final class AudioRecorder {
     private var audioRecorder: AVAudioRecorder?
-
+    
     func startRecording() throws -> URL {
         // Siapkan session
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
         try session.setActive(true)
-
+        
         // Lokasi file di Documents
         let fileURL = try makeNewRecordingURL()
-
+        
         // Pengaturan format rekaman WAV 16kHz mono
         let settings: [String: Any] = [
             AVFormatIDKey: kAudioFormatLinearPCM,
@@ -808,7 +861,7 @@ final class AudioRecorder {
             AVLinearPCMIsFloatKey: false,
             AVLinearPCMIsBigEndianKey: false
         ]
-
+        
         let recorder = try AVAudioRecorder(url: fileURL, settings: settings)
         recorder.isMeteringEnabled = true
         recorder.prepareToRecord()
@@ -816,7 +869,7 @@ final class AudioRecorder {
         self.audioRecorder = recorder
         return fileURL
     }
-
+    
     func stopRecording() -> URL? {
         guard let recorder = audioRecorder else { return nil }
         recorder.stop()
@@ -824,7 +877,7 @@ final class AudioRecorder {
         self.audioRecorder = nil
         return url
     }
-
+    
     func currentLevel() -> CGFloat {
         guard let recorder = audioRecorder else { return 0.0 }
         recorder.updateMeters()
@@ -837,7 +890,7 @@ final class AudioRecorder {
         // Apply slight emphasis curve for better visual dynamics
         return CGFloat(pow(Double(level), 1.5))
     }
-
+    
     private func makeNewRecordingURL() throws -> URL {
         let fm = FileManager.default
         let docs = try fm.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
@@ -851,12 +904,12 @@ final class AudioRecorder {
 final class AudioPlayer: NSObject, AVAudioPlayerDelegate {
     private var audioPlayer: AVAudioPlayer?
     private var completion: (() -> Void)?
-
+    
     func play(url: URL, completion: @escaping () -> Void) throws {
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playback, mode: .default, options: [.duckOthers])
         try session.setActive(true)
-
+        
         let player = try AVAudioPlayer(contentsOf: url)
         player.delegate = self
         player.prepareToPlay()
@@ -864,14 +917,14 @@ final class AudioPlayer: NSObject, AVAudioPlayerDelegate {
         self.audioPlayer = player
         self.completion = completion
     }
-
+    
     func stop() {
         audioPlayer?.stop()
         audioPlayer = nil
         completion = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
-
+    
     func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         completion?()
         completion = nil
@@ -885,7 +938,7 @@ final class SpeechTranscriber {
     private let audioEngine = AVAudioEngine()
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
-
+    
     func transcribeFile(at url: URL, requiresOnDevice: Bool, completion: @escaping (Result<String, Error>) -> Void) {
         guard let recognizer = recognizer, recognizer.isAvailable else {
             completion(.failure(NSError(domain: "Speech", code: -1, userInfo: [NSLocalizedDescriptionKey: "Recognizer tidak tersedia"])))
@@ -901,7 +954,7 @@ final class SpeechTranscriber {
             }
         }
     }
-
+    
     func startLiveTranscription(requiresOnDevice: Bool,
                                 partialHandler: @escaping (String) -> Void,
                                 finalHandler: @escaping (String) -> Void,
@@ -910,26 +963,26 @@ final class SpeechTranscriber {
             try startAudioSession()
             recognitionTask?.cancel()
             recognitionTask = nil
-
+            
             let request = SFSpeechAudioBufferRecognitionRequest()
             request.shouldReportPartialResults = true
             request.requiresOnDeviceRecognition = requiresOnDevice
             self.recognitionRequest = request
-
+            
             guard let recognizer = recognizer, recognizer.isAvailable else {
                 throw NSError(domain: "Speech", code: -1, userInfo: [NSLocalizedDescriptionKey: "Recognizer tidak tersedia"])
             }
-
+            
             let inputNode = audioEngine.inputNode
             let recordingFormat = inputNode.outputFormat(forBus: 0)
             inputNode.removeTap(onBus: 0)
             inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { buffer, _ in
                 request.append(buffer)
             }
-
+            
             audioEngine.prepare()
             try audioEngine.start()
-
+            
             recognitionTask = recognizer.recognitionTask(with: request) { result, error in
                 if let error = error {
                     onError(error)
@@ -951,7 +1004,7 @@ final class SpeechTranscriber {
             stopLiveTranscription()
         }
     }
-
+    
     func stopLiveTranscription() {
         recognitionRequest?.endAudio()
         recognitionTask?.cancel()
@@ -962,7 +1015,7 @@ final class SpeechTranscriber {
         }
         recognitionRequest = nil
     }
-
+    
     private func startAudioSession() throws {
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.record, mode: .measurement, options: .duckOthers)
@@ -973,7 +1026,7 @@ final class SpeechTranscriber {
 struct DataView: View {
     @State private var sugar: [HealthDataItem] = HealthDataStore.loadSugar()
     @State private var bp: [HealthDataItem] = HealthDataStore.loadBP()
-
+    
     var body: some View {
         NavigationStack {
             List {
@@ -1021,13 +1074,17 @@ struct DataView: View {
             bp = HealthDataStore.loadBP()
         }
     }
-
+    
     private static func format(_ date: Date) -> String {
         let f = DateFormatter()
         f.dateStyle = .medium
         f.timeStyle = .short
         return f.string(from: date)
     }
+}
+
+extension Notification.Name {
+    static let stopRecordingNotification = Notification.Name("stopRecordingNotification")
 }
 
 #Preview {

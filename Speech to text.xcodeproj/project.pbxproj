@@ -57,6 +57,7 @@
 		F565759D2EA53802003ACAAF /* Speech to text WidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "Speech to text WidgetExtension.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
 		F565759F2EA53802003ACAAF /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
 		F56575A12EA53802003ACAAF /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
+		F56576562EA566E8003ACAAF /* Speech to text WidgetExtensionDebug.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "Speech to text WidgetExtensionDebug.entitlements"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -71,6 +72,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Speech_to_text_WidgetAttributes.swift,
+				StopRecordingIntent.swift,
 			);
 			target = F565759C2EA53802003ACAAF /* Speech to text WidgetExtension */;
 		};
@@ -142,6 +144,7 @@
 		B699547C2E9642C100461A9E = {
 			isa = PBXGroup;
 			children = (
+				F56576562EA566E8003ACAAF /* Speech to text WidgetExtensionDebug.entitlements */,
 				B69954872E9642C100461A9E /* Speech to text */,
 				B69954952E9642C200461A9E /* Speech to textTests */,
 				B699549F2E9642C200461A9E /* Speech to textUITests */,
@@ -519,6 +522,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = "Speech to text/Speech to textDebug.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = T9H83KAQ83;
@@ -671,6 +675,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
+				CODE_SIGN_ENTITLEMENTS = "Speech to text WidgetExtensionDebug.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = T9H83KAQ83;
