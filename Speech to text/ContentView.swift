@@ -9,12 +9,13 @@ import SwiftUI
 import AVFoundation
 import Speech
 import ActivityKit
+import AppIntents
 
 struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     private let sharedAppGroupID = "group.fatih.Speech-to-text"
     private let userDidRequestStopKey = "userDidRequestStop"
-//    private var sharedDefaults: UserDefaults? { UserDefaults(suiteName: sharedAppGroupID) }
+    //    private var sharedDefaults: UserDefaults? { UserDefaults(suiteName: sharedAppGroupID) }
     private var sharedDefaults: UserDefaults { SharedDefaults.defaults }
     
     var body: some View {
@@ -63,6 +64,8 @@ struct HomeView: View {
     @State private var liveTranscript: String = ""
     @State private var isPlaying = false
     
+    @Environment(\.openURL)  var openURL
+    
     @State private var detectedType: DetectedType? = nil
     @State private var detectedValue: String = ""
     @State private var showDetectAlert = false
@@ -73,9 +76,9 @@ struct HomeView: View {
     private let sharedAppGroupID = "group.fatih.Speech-to-text"
     private let userDidRequestStopKey = "userDidRequestStop"
     
-//    private var sharedDefaults: UserDefaults? {
-//        UserDefaults(suiteName: sharedAppGroupID)
-//    }
+    //    private var sharedDefaults: UserDefaults? {
+    //        UserDefaults(suiteName: sharedAppGroupID)
+    //    }
     private var sharedDefaults: UserDefaults { SharedDefaults.defaults }
     
     private let recorder = AudioRecorder()
@@ -92,6 +95,26 @@ struct HomeView: View {
                 }
                 
                 Divider()
+                
+                VStack(spacing: 12) {
+                    Text("Siri Shortcuts")
+                        .font(.headline)
+                    
+                    Button(action: addDictateAndSaveShortcut) {
+                        HStack {
+                            Image(systemName: "mic.fill.badge.plus") // A descriptive icon
+                                .foregroundStyle(.white)
+                            Text("Add 'Dictate & Save' Shortcut")
+                                .bold()
+                                .foregroundStyle(.white)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                        .background(Color.green) // Make it stand out
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                    .accessibilityLabel("Add dictate and save data shortcut to Siri")
+                }
                 
                 // Toggles
                 VStack(spacing: 10) {
@@ -644,9 +667,23 @@ struct HomeView: View {
         detectedType = nil
         detectedValue = ""
     }
+    
+    private func addDictateAndSaveShortcut() {
+            // This function builds the URL and opens it
+            guard let url = buildShortcutURL() else {
+                print("Error: Could not create the shortcut URL")
+                return
+            }
+            openURL(url)
+        }
+
+        private func buildShortcutURL() -> URL? {
+            let icloudLinkShortcut = "https://www.icloud.com/shortcuts/cdcf90de314a40858e118cc5309fd36c"
+            return URL(string: icloudLinkShortcut)
+        }
 }
 
-enum DetectedType: String { case sugar = "Gula Darah", bp = "Tekanan Darah" }
+
 
 struct HistoryView: View {
     @State private var items: [TranscriptItem] = TranscriptStore.load()
@@ -673,7 +710,7 @@ struct HistoryView: View {
                                 HStack {
                                     Spacer()
                                     Button {
-                                        if let (t, val) = detectHealth(in: item.text) {
+                                        if let (t, val) = SharedDataProcess().detectHealth(in: item.text) {
                                             detectedType = t
                                             detectedValue = val
                                             showDetectAlert = true
@@ -730,35 +767,6 @@ struct HistoryView: View {
         })
     }
     
-    private func detectHealth(in text: String) -> (DetectedType, String)? {
-        let lower = text.lowercased()
-        let sugarKeys = ["gula darah", "blood sugar", "blood glucose"]
-        let bpKeys = ["tekanan darah", "blood pressure", "tekanan"]
-        
-        func findValue(after keyword: String) -> String? {
-            guard let range = lower.range(of: keyword) else { return nil }
-            let tail = String(lower[range.upperBound...])
-            // Pattern captures first number and optional second number with flexible separators (/ ／ - – or space)
-            let pattern = #"[^0-9]{0,10}(\d{1,4})(?:\s*[\/／\-–]\s*(\d{1,4})|\s+(\d{1,4}))?"#
-            guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
-            let ns = tail as NSString
-            if let m = regex.firstMatch(in: tail, options: [], range: NSRange(location: 0, length: ns.length)) {
-                let g1 = m.range(at: 1).location != NSNotFound ? ns.substring(with: m.range(at: 1)) : nil
-                let g2a = m.range(at: 2).location != NSNotFound ? ns.substring(with: m.range(at: 2)) : nil
-                let g2b = m.range(at: 3).location != NSNotFound ? ns.substring(with: m.range(at: 3)) : nil
-                if let first = g1 {
-                    if let second = g2a ?? g2b { return "\(first)/\(second)" }
-                    return first
-                }
-            }
-            return nil
-        }
-        
-        for k in sugarKeys { if let v = findValue(after: k) { return (.sugar, v) } }
-        for k in bpKeys { if let v = findValue(after: k) { return (.bp, v) } }
-        return nil
-    }
-    
     private func saveDetectedFromHistory() {
         guard let t = detectedType else { return }
         switch t {
@@ -778,76 +786,9 @@ struct HistoryView: View {
 
 
 
-struct TranscriptItem: Identifiable, Codable {
-    let id: UUID
-    let date: Date
-    let text: String
-    let fileName: String?
-    
-    var dateFormatted: String {
-        let f = DateFormatter()
-        f.dateStyle = .medium
-        f.timeStyle = .short
-        return f.string(from: date)
-    }
-}
 
-enum TranscriptStore {
-    private static let key = "transcript_history"
-    
-    static func load() -> [TranscriptItem] {
-        guard let data = SharedDefaults.defaults.data(forKey: key) else { return [] }
-        return (try? JSONDecoder().decode([TranscriptItem].self, from: data)) ?? []
-    }
-    
-    static func save(_ items: [TranscriptItem]) {
-        if let data = try? JSONEncoder().encode(items) {
-            SharedDefaults.defaults.set(data, forKey: key)
-        }
-    }
-    
-    static func clear() {
-        SharedDefaults.defaults.removeObject(forKey: key)
-    }
-}
 
-struct HealthDataItem: Identifiable, Codable {
-    let id: UUID
-    let date: Date
-    let value: String
-}
 
-enum HealthDataStore {
-    private static let sugarKey = "health_sugar"
-    private static let bpKey = "health_bp"
-    
-    static func loadSugar() -> [HealthDataItem] {
-        guard let data = SharedDefaults.defaults.data(forKey: sugarKey) else { return [] }
-        return (try? JSONDecoder().decode([HealthDataItem].self, from: data)) ?? []
-    }
-    
-    static func saveSugar(_ items: [HealthDataItem]) {
-        if let data = try? JSONEncoder().encode(items) {
-            SharedDefaults.defaults.set(data, forKey: sugarKey)
-        }
-    }
-    
-    static func loadBP() -> [HealthDataItem] {
-        guard let data = SharedDefaults.defaults.data(forKey: bpKey) else { return [] }
-        return (try? JSONDecoder().decode([HealthDataItem].self, from: data)) ?? []
-    }
-    
-    static func saveBP(_ items: [HealthDataItem]) {
-        if let data = try? JSONEncoder().encode(items) {
-            SharedDefaults.defaults.set(data, forKey: bpKey)
-        }
-    }
-    
-    static func clearAll() {
-        SharedDefaults.defaults.removeObject(forKey: sugarKey)
-        SharedDefaults.defaults.removeObject(forKey: bpKey)
-    }
-}
 
 final class AudioRecorder {
     private var audioRecorder: AVAudioRecorder?

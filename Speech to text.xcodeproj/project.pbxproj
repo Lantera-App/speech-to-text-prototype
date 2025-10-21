@@ -72,9 +72,11 @@
 		F56576312EA54161003ACAAF /* Exceptions for "Speech to text" folder in "Speech to text WidgetExtension" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				SharedDataProcess.swift,
 				SharedDefaults.swift,
+				SharedModels.swift,
+				Speech_to_text_Intent.swift,
 				Speech_to_text_WidgetAttributes.swift,
-				StopRecordingIntent.swift,
 			);
 			target = F565759C2EA53802003ACAAF /* Speech to text WidgetExtension */;
 		};
