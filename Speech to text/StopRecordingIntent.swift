@@ -8,60 +8,56 @@
 import AppIntents
 import Foundation
 import ActivityKit
+import os
+import OSLog
 
-// ⚠️ Make sure this file is a member of BOTH your main app and widget targets.
-
-// ⬇️ REPLACE with your App Group ID
-private let sharedAppGroupID = "group.fatih.Speech-to-text"
+private let sharedAppGroupID = "group.fatih.speechtotext"
 private let userDidRequestStopKey = "userDidRequestStop"
 
 struct StopRecordingIntent: AppIntent {
     static var title: LocalizedStringResource = "Stop Recording"
-
+    
     @Parameter(title: "Activity ID")
     var activityID: String
-
+    
     init() { }
-
+    
     init(activityID: String) {
         self.activityID = activityID
     }
-
+    
     @MainActor
     func perform() async throws -> some IntentResult {
-        // 1) Set the flag in shared defaults so the app can stop the recorder when active
-        if let sharedDefaults = UserDefaults(suiteName: sharedAppGroupID) {
-            sharedDefaults.setValue(true, forKey: userDidRequestStopKey)
-        } else {
-            print("StopRecordingIntent: Failed to access shared defaults")
+        SharedDefaults.defaults.setValue(true, forKey: userDidRequestStopKey)
+        Logger.main.info("Stop Intent: Set stop flag in UserDefaults.")
+        
+        let allActivities = Activity<Speech_to_text_WidgetAttributes>.activities
+        
+        guard let activity = allActivities.first(where: { $0.attributes.id == self.activityID }) else {
+            
+            Logger.main.error("Stop Intent: FAILED to find activity with ID: \(self.activityID)")
+            Logger.main.error("Stop Intent: Currently running activities found: \(allActivities.map { $0.attributes.id })")
+            return .result()
         }
-
-        // 2) End the specific Live Activity immediately for visual feedback
-        //    This does not stop the microphone (that requires the app),
-        //    but it ensures the UI reflects the stop request right away.
-        if let uuid = UUID(uuidString: activityID) {
-            let activities = Activity<Speech_to_text_WidgetAttributes>.activities
-            if let activity = activities.first(where: { $0.attributes.id == activityID }) {
-                let final = Speech_to_text_WidgetAttributes.ContentState(
-                    isRecording: false,
-                    startDate: activity.content.state.startDate,
-                    waveformSamples: []
-                )
-                await activity.end(using: final, dismissalPolicy: ActivityUIDismissalPolicy.immediate)
-            } else {
-                // Fallback: try by system activity ID if attributes not matched
-                if let activity = activities.first(where: { $0.id == uuid.uuidString }) {
-                    let final = Speech_to_text_WidgetAttributes.ContentState(
-                        isRecording: false,
-                        startDate: activity.content.state.startDate,
-                        waveformSamples: []
-                    )
-                    await activity.end(using: final, dismissalPolicy: ActivityUIDismissalPolicy.immediate)
-                }
-            }
-        }
-
+        
+        Logger.main.info("Stop Intent: SUCCESS. Found activity. Ending it now.")
+        
+        let finalState = Speech_to_text_WidgetAttributes.ContentState(
+            isRecording: false,
+            startDate: activity.content.state.startDate,
+            waveformSamples: []
+        )
+        let finalContent = ActivityContent(state: finalState, staleDate: .now)
+        
+        await activity.end(finalContent, dismissalPolicy: .immediate)
+        
         return .result()
     }
 }
 
+extension Logger {
+    static let main = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "SpeechToTextApp",
+        category: "General"
+    )
+}

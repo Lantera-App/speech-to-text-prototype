@@ -36,7 +36,7 @@ struct Speech_to_text_WidgetLiveActivity: Widget {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 
                 // Stop button via App Intent with activity ID
-                Button(intent: StopRecordingIntent(activityID: context.attributes.id)) {
+                Button(intent: StopRecordingIntent(activityID: context.activityID)) {
                     Image(systemName: "stop.fill")
                         .font(.title2)
                         .symbolRenderingMode(.palette)
@@ -87,7 +87,7 @@ struct Speech_to_text_WidgetLiveActivity: Widget {
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(.white)
                         // Stop button with white ring
-                        Button(intent: StopRecordingIntent(activityID: context.attributes.id)) {
+                        Button(intent: StopRecordingIntent(activityID: context.activityID)) {
                             ZStack {
                                 Circle()
                                     .strokeBorder(Color.white, lineWidth: 3)

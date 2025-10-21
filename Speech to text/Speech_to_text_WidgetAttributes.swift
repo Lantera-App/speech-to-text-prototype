@@ -10,7 +10,6 @@ import ActivityKit
 
 struct Speech_to_text_WidgetAttributes: ActivityAttributes {
     public struct ContentState: Codable, Hashable {
-        // Dynamic stateful properties about your activity go here!
         var isRecording: Bool
         var startDate: Date
         var waveformSamples: [CGFloat]
@@ -22,7 +21,6 @@ struct Speech_to_text_WidgetAttributes: ActivityAttributes {
         }
     }
 
-    // Fixed non-changing properties about your activity go here!
     var name: String
     var id: String
     

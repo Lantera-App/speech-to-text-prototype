@@ -38,7 +38,9 @@ private func handleURL(_ url: URL) {
                     startDate: activity.content.state.startDate,
                     waveformSamples: []
                 )
-                await activity.end(using: final, dismissalPolicy: .immediate)
+                let content = ActivityContent(state: final, staleDate: .now)
+                
+                await activity.end(content, dismissalPolicy: .immediate)
             }
         }
     }

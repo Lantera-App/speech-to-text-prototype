@@ -14,7 +14,8 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     private let sharedAppGroupID = "group.fatih.Speech-to-text"
     private let userDidRequestStopKey = "userDidRequestStop"
-    private var sharedDefaults: UserDefaults? { UserDefaults(suiteName: sharedAppGroupID) }
+//    private var sharedDefaults: UserDefaults? { UserDefaults(suiteName: sharedAppGroupID) }
+    private var sharedDefaults: UserDefaults { SharedDefaults.defaults }
     
     var body: some View {
         TabView {
@@ -37,11 +38,11 @@ struct ContentView: View {
         }
         .onChange(of: scenePhase) { oldValue, newValue in
             guard newValue == .active else { return }
-            if sharedDefaults?.bool(forKey: userDidRequestStopKey) == true {
+            if sharedDefaults.bool(forKey: userDidRequestStopKey) == true {
                 // Post the same notification HomeView can listen to
                 NotificationCenter.default.post(name: .stopRecordingNotification, object: nil)
                 // Reset flag
-                sharedDefaults?.setValue(false, forKey: userDidRequestStopKey)
+                sharedDefaults.setValue(false, forKey: userDidRequestStopKey)
             }
         }
     }
@@ -72,9 +73,10 @@ struct HomeView: View {
     private let sharedAppGroupID = "group.fatih.Speech-to-text"
     private let userDidRequestStopKey = "userDidRequestStop"
     
-    private var sharedDefaults: UserDefaults? {
-        UserDefaults(suiteName: sharedAppGroupID)
-    }
+//    private var sharedDefaults: UserDefaults? {
+//        UserDefaults(suiteName: sharedAppGroupID)
+//    }
+    private var sharedDefaults: UserDefaults { SharedDefaults.defaults }
     
     private let recorder = AudioRecorder()
     private let player = AudioPlayer()
@@ -259,14 +261,14 @@ struct HomeView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
             // Check if our specific key was changed to 'true'
-            guard sharedDefaults?.bool(forKey: userDidRequestStopKey) == true else {
+            guard sharedDefaults.bool(forKey: userDidRequestStopKey) == true else {
                 return
             }
             
             print("HomeView: Received stop request via UserDefaults.")
             
             // 1. Reset the flag immediately to prevent re-triggering
-            sharedDefaults?.setValue(false, forKey: userDidRequestStopKey)
+            sharedDefaults.setValue(false, forKey: userDidRequestStopKey)
             
             // 2. Only stop if we are actually recording
             if self.isRecording {
@@ -348,12 +350,13 @@ struct HomeView: View {
             // End Live Activity if active
             if let activity = recordingActivity {
                 Task {
-                    let final = Speech_to_text_WidgetAttributes.ContentState(
+                    let finalState = Speech_to_text_WidgetAttributes.ContentState(
                         isRecording: false,
                         startDate: activity.content.state.startDate,
                         waveformSamples: []
                     )
-                    await activity.end(using: final, dismissalPolicy: .immediate)
+                    let finalContent = ActivityContent(state: finalState, staleDate: nil)
+                    await activity.end(finalContent, dismissalPolicy: .immediate)
                     recordingActivity = nil
                 }
             }
@@ -361,7 +364,7 @@ struct HomeView: View {
             isRecording = false
         } else {
             // Clear any old flags when starting a new recording
-            sharedDefaults?.setValue(false, forKey: userDidRequestStopKey)
+            sharedDefaults.setValue(false, forKey: userDidRequestStopKey)
             
             do {
                 let url = try recorder.startRecording()
@@ -377,7 +380,8 @@ struct HomeView: View {
                 )
                 if ActivityAuthorizationInfo().areActivitiesEnabled {
                     do {
-                        let activity = try Activity.request(attributes: attrs, contentState: state, pushType: nil)
+                        let content = ActivityContent(state: state, staleDate: nil)
+                        let activity = try Activity.request(attributes: attrs, content: content, pushType: nil)
                         self.recordingActivity = activity
                         startWaveformUpdates()
                     } catch {
@@ -391,11 +395,13 @@ struct HomeView: View {
         }
     }
     
-    private func startWaveformUpdates() {
+    @MainActor private func startWaveformUpdates() {
         waveformTimer?.invalidate()
         waveformTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
-            Task {
+            Task { @MainActor in
+                // Snapshot the activity and its startDate before any awaits to avoid cross-actor warnings
                 guard let activity = recordingActivity else { return }
+                let startDate = activity.content.state.startDate
                 // Get current audio level from recorder (0...1)
                 let level = recorder.currentLevel()
                 // Build a 16-bar waveform around the current level with slight randomness for visual interest
@@ -410,10 +416,11 @@ struct HomeView: View {
                 }
                 let updated = Speech_to_text_WidgetAttributes.ContentState(
                     isRecording: true,
-                    startDate: activity.content.state.startDate,
+                    startDate: startDate,
                     waveformSamples: samples
                 )
-                try? await activity.update(using: updated)
+                let content = ActivityContent(state: updated, staleDate: nil)
+                await activity.update(content)
             }
         }
     }
@@ -769,6 +776,8 @@ struct HistoryView: View {
     }
 }
 
+
+
 struct TranscriptItem: Identifiable, Codable {
     let id: UUID
     let date: Date
@@ -787,18 +796,18 @@ enum TranscriptStore {
     private static let key = "transcript_history"
     
     static func load() -> [TranscriptItem] {
-        guard let data = UserDefaults.standard.data(forKey: key) else { return [] }
+        guard let data = SharedDefaults.defaults.data(forKey: key) else { return [] }
         return (try? JSONDecoder().decode([TranscriptItem].self, from: data)) ?? []
     }
     
     static func save(_ items: [TranscriptItem]) {
         if let data = try? JSONEncoder().encode(items) {
-            UserDefaults.standard.set(data, forKey: key)
+            SharedDefaults.defaults.set(data, forKey: key)
         }
     }
     
     static func clear() {
-        UserDefaults.standard.removeObject(forKey: key)
+        SharedDefaults.defaults.removeObject(forKey: key)
     }
 }
 
@@ -813,30 +822,30 @@ enum HealthDataStore {
     private static let bpKey = "health_bp"
     
     static func loadSugar() -> [HealthDataItem] {
-        guard let data = UserDefaults.standard.data(forKey: sugarKey) else { return [] }
+        guard let data = SharedDefaults.defaults.data(forKey: sugarKey) else { return [] }
         return (try? JSONDecoder().decode([HealthDataItem].self, from: data)) ?? []
     }
     
     static func saveSugar(_ items: [HealthDataItem]) {
         if let data = try? JSONEncoder().encode(items) {
-            UserDefaults.standard.set(data, forKey: sugarKey)
+            SharedDefaults.defaults.set(data, forKey: sugarKey)
         }
     }
     
     static func loadBP() -> [HealthDataItem] {
-        guard let data = UserDefaults.standard.data(forKey: bpKey) else { return [] }
+        guard let data = SharedDefaults.defaults.data(forKey: bpKey) else { return [] }
         return (try? JSONDecoder().decode([HealthDataItem].self, from: data)) ?? []
     }
     
     static func saveBP(_ items: [HealthDataItem]) {
         if let data = try? JSONEncoder().encode(items) {
-            UserDefaults.standard.set(data, forKey: bpKey)
+            SharedDefaults.defaults.set(data, forKey: bpKey)
         }
     }
     
     static func clearAll() {
-        UserDefaults.standard.removeObject(forKey: sugarKey)
-        UserDefaults.standard.removeObject(forKey: bpKey)
+        SharedDefaults.defaults.removeObject(forKey: sugarKey)
+        SharedDefaults.defaults.removeObject(forKey: bpKey)
     }
 }
 
